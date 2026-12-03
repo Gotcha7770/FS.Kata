@@ -1,10 +1,10 @@
 module FS.Kata.Two_Guards_Puzzle_Kata
 
-open System
-
 // There are two doors. One leads to paradise, the other to hell.
 // There are two guards. One always tells the truth, and the other always lies.
 // You may ask one guard one question to determine the correct door.
+
+open System
 
 type Door =
     | Paradise
@@ -14,91 +14,57 @@ type Guard =
     | Honest
     | Liar
 
-let truth (a: bool) = a
-let truth' (predicate: 'a -> bool) = predicate
-let lie (a: bool) = not a
-let lie' (predicate: 'a -> bool) = predicate >> not
+let truth (predicate: 'a -> bool) = predicate
+let lie (predicate: 'a -> bool) = predicate >> not
 
-// Questions about the world
-// Is x true?
-let is a = (=) a
-let is4 = is 4
-let a1 = 2 + 2 |> is 4
-let a2 = 2 + 2 |> (is 4 >> truth)
-let a3 = 2 + 2 |> (is 4 |> truth')
-let a4 = 2 + 2 |> (is 4 |> lie')
-
-// g(f) = g ∘ f
-// | ∘     | truth | lie   |
-// | ----- | ----- | ----- |
-// | truth | truth | lie   |
-// | lie   | lie   | truth |
-// composition became XOR.
-
-let a5 = 2 + 2 |> (is 4 >> truth >> lie)
-let a6 = 2 + 2 |> (is 4 |> (truth' >> lie'))
-
-let answer guard =
+let ask guard =
     match guard with
-    | Honest -> truth'
-    | Liar -> lie'
+    | Honest -> truth
+    | Liar -> lie
 
-let randomPair (a: 'a, b: 'a) : 'a * 'a =
+let randomize (a: 'a, b: 'a) : 'a * 'a =
     if Random.Shared.Next(2) = 0 then a, b else b, a
 
-type Reader<'env, 'a> = Reader of ('env -> 'a)
+let is a = (=) a
 
-module Reader =
-    let from value = Reader(fun _ -> value)
+module Puzzle =
+    type Reader<'env, 'a> = private Reader of ('env -> 'a)
 
-type Entrances() =
-    let run (Reader f: Reader<Entrances, 'a>) entrances = f entrances
+    let create getter = Reader getter
 
-    let mutable isCollapsed = false
-    let doors = randomPair (Hell, Paradise)
-    let guards = randomPair (Honest, Liar)
+    let from value = create (fun _ -> value)
 
-    member private _.LeftDoorValue = fst doors
-    member _.LeftDoor = Reader(fun (env: Entrances) -> env.LeftDoorValue)
-    member private _.RightDoorValue = snd doors
-    member _.RightDoor = Reader(fun (env: Entrances) -> env.RightDoorValue)
+    type Context() =
+        let mutable isCollapsed = false
+        let doors = randomize (Hell, Paradise)
+        let guards = randomize (Honest, Liar)
 
-    member private _.LeftGuard = fst guards
-    member private _.RightGuard = snd guards
+        member private _.LeftDoorValue = fst doors
+        static member LeftDoor = create (fun (env: Context) -> env.LeftDoorValue)
+        member private _.RightDoorValue = snd doors
+        static member RightDoor = create (fun (env: Context) -> env.RightDoorValue)
+        member private _.LeftGuard = fst guards
+        member private _.RightGuard = snd guards
 
-    member _.AskLeftGuard predicate reader =
-        Reader(fun (env: Entrances) -> answer env.LeftGuard predicate (run reader env))
+        static member AskLeftGuard predicate (Reader fn) =
+            create (fun (env: Context) -> ask env.LeftGuard predicate (fn env))
 
-    member _.AskRightGuard predicate reader =
-        Reader(fun (env: Entrances) -> answer env.RightGuard predicate (run reader env))
+        static member AskRightGuard predicate (Reader fn) =
+            create (fun (env: Context) ->  ask env.RightGuard predicate (fn env))
 
-    member this.Reveal(reader: Reader<Entrances, bool>) =
-        if isCollapsed then
-            Result.Error "The puzzle is already solved"
-        else
-            isCollapsed <- true
-            Result.Ok(run reader this)
+        member this.Run (Reader fn) =
+            if isCollapsed
+                then Result.Error "Already collapsed"
+            else
+                isCollapsed <- true
+                fn this |> Result.Ok
 
-let state = Entrances()
+open Puzzle
 
-// Questions to private Guard
-let a7 = Reader.from (2 + 2) |> (is 4 |> state.AskLeftGuard) |> state.Reveal
+let context = Context()
 
-// Questions about private state
-let a8 = state.LeftDoor |> (is Hell |> state.AskLeftGuard) |> state.Reveal
-//let a8 = state.AskLeftGuard <| is Hell <| state.LeftDoor |> state.Reveal
+let q1 = Context.AskLeftGuard <| is 4 <| from (2 + 2)
+let q2 = Context.AskLeftGuard <| is Hell <| Context.LeftDoor
+let q3 = Context.AskRightGuard <| is false <| (Context.AskLeftGuard <| is Hell <| Context.LeftDoor)
 
-// let a9 =
-//     state.LeftDoor
-//     |> (is Hell |> state.AskLeftGuard)
-//     |> (is true |> state.AskRightGuard)
-//     |> state.Reveal <| state
-
-//let a9 = state.LeftDoor |> ((is Hell |> state.AskLeftGuard) >> (is true |> state.AskRightGuard)) |> state.Reveal
-let a9 =
-    state.AskRightGuard <| is true << (state.AskLeftGuard <| is Hell)
-    <| state.LeftDoor
-    |> state.Reveal
-
-// Quantum state
-//let a10 = state.Reveal state.LeftDoor
+let answer = context.Run q3
